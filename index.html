@@ -1992,7 +1992,7 @@ function collectLogHTML(){ var list=collectLog(); if(list.length===0) return "";
     h+='</div>';
     if(filtered.length>30) h+='<div class="mt2"><button type="button" class="btn-round" data-act="logshowall">'+(showAll?"閉じる":"すべて表示（残り"+(filtered.length-30)+"件）")+'</button></div>'; }
   h+='</div></details>'; return h; }
-function defaultSave(){ return { playerName:"", wallet:0, totalActions:0, stamina:STAMINA_MAX, staminaUpdatedAt:Date.now(), specimens:[], roughStones:[], discoveries:{}, meteoriteSites:[], nextId:1, nextRoughId:1, inventory:{}, staminaV2:false, assistantHire:null, toolHires:[], bonusFindDay:null, weatherTalismans:[], starterGiftGranted:false, starterGiftNoticePending:false, album:defaultAlbumSettings(), oracleReveals:[], oracleAnnounced:false, collectorOrders:[], staminaBoost:null, genkiTalisman:null, targetOverride:null, deliverHideLargest:false, sellRarityGuard:0, shuffleTicketBought:null, collectLog:[], favoriteSpot:null }; }
+function defaultSave(){ return { playerName:"", wallet:0, totalActions:0, stamina:STAMINA_MAX, staminaUpdatedAt:Date.now(), specimens:[], roughStones:[], discoveries:{}, meteoriteSites:[], nextId:1, nextRoughId:1, inventory:{}, staminaV2:false, assistantHire:null, toolHires:[], bonusFindDay:null, weatherTalismans:[], starterGiftGranted:false, starterGiftNoticePending:false, movingCampaignGranted:false, movingCampaignNoticePending:false, album:defaultAlbumSettings(), oracleReveals:[], oracleAnnounced:false, collectorOrders:[], staminaBoost:null, genkiTalisman:null, targetOverride:null, deliverHideLargest:false, sellRarityGuard:0, shuffleTicketBought:null, collectLog:[], favoriteSpot:null }; }
 /** お気に入りスポット(1ヵ所だけ)の保存値を正規化する。座標と住所が揃った
  *  オブジェクトだけを残し、それ以外は null(未登録)にする。 */
 function sanitizeFavoriteSpot(raw){ if(!raw||typeof raw!=="object") return null;
@@ -2022,6 +2022,9 @@ function parseSaveRaw(raw){ try{ var p=JSON.parse(raw); if(p && typeof p==="obje
   // 後方定義の定数は使わないこと。loadSave はそれらの代入より先に実行される）。
   if(!d.genkiTalisman||typeof d.genkiTalisman!=="object"||typeof d.genkiTalisman.expiresAt!=="number"||!isFinite(d.genkiTalisman.expiresAt)||d.genkiTalisman.expiresAt<0) d.genkiTalisman=null;
   else d.genkiTalisman={ expiresAt:Math.floor(d.genkiTalisman.expiresAt) };
+  // 引っ越しありがとうキャンペーンの受け取り済みフラグ：true 以外の壊れた値は未受け取りに落とす。
+  if(d.movingCampaignGranted!==true) d.movingCampaignGranted=false;
+  if(d.movingCampaignNoticePending!==true) d.movingCampaignNoticePending=false;
   if(!d.targetOverride||typeof d.targetOverride!=="object"||!LOCALITY_BY_ID[d.targetOverride.localityId]||typeof d.targetOverride.dayKey!=="string") d.targetOverride=null;
   // 採集ログ：localStorage の値が壊れていても、読める行だけ残して直近500件までにする。
   d.collectLog=sanitizeCollectLog(d.collectLog);
@@ -2096,6 +2099,7 @@ function validFreeFields(o){ if(o.freeCollect!==undefined&&typeof o.freeCollect!
 function validateSavePayload(p){ if(!p||typeof p!=="object"||p.v!==1) return false; var pl=p.player; if(!pl||typeof pl!=="object") return false;
   if(typeof pl.name!=="string"||pl.name.length>100) return false;
   if(pl.starterGiftGranted!==undefined&&typeof pl.starterGiftGranted!=="boolean") return false;
+  if(pl.movingCampaignGranted!==undefined&&typeof pl.movingCampaignGranted!=="boolean") return false;
   if(!isIntIn(pl.wallet,0,99999999999)||!isIntIn(pl.totalActions,0,100000000)||!isIntIn(pl.stamina,0,10000000)||!isIntIn(pl.staminaUpdatedAt,0,Number.MAX_SAFE_INTEGER)||!isIntIn(pl.createdAt,0,Number.MAX_SAFE_INTEGER)) return false;
   if(!Array.isArray(p.specimens)||p.specimens.length>200000) return false;
   var seen={}; for(var i=0;i<p.specimens.length;i++){ var s=p.specimens[i]; if(!s||typeof s!=="object") return false;
@@ -2193,7 +2197,7 @@ function decodeSaveCode(code){ try{
   return payload; }catch(e){ return null; } }
 function buildExportPayload(){ settleStamina(Date.now()); persist();
   return { v:1,
-    player:{ name:save.playerName||"", wallet:save.wallet, totalActions:save.totalActions, stamina:save.stamina, staminaUpdatedAt:save.staminaUpdatedAt, createdAt:0, starterGiftGranted:!!save.starterGiftGranted, oracleAnnounced:!!save.oracleAnnounced },
+    player:{ name:save.playerName||"", wallet:save.wallet, totalActions:save.totalActions, stamina:save.stamina, staminaUpdatedAt:save.staminaUpdatedAt, createdAt:0, starterGiftGranted:!!save.starterGiftGranted, movingCampaignGranted:!!save.movingCampaignGranted, oracleAnnounced:!!save.oracleAnnounced },
     specimens: save.specimens.map(function(s){ var t=new Date(s.foundAt).getTime(); return { id:s.id, mineralId:s.mineralId, localityId:s.localityId, sizeMm:s.sizeMm, weightG:s.weightG, rarity:s.rarity, sizeRatio:s.sizeRatio, value:s.value, favorite:!!s.favorite, polished:!!s.polished, fromRough:!!s.fromRough, variant:(s.variant===MONSTER_GOLD_VARIANT?MONSTER_GOLD_VARIANT:null), appraisalBoosted:!!s.appraisalBoosted, fallSiteId:(typeof s.fallSiteId==="string"?s.fallSiteId:null), acquiredVia:s.acquiredVia||null, roughVia:s.roughVia||null, foundAt:isFinite(t)?t:0, freeCollect:!!s.freeCollect, placeName:s.freeCollect?(s.placeName||null):null, muniCd:s.freeCollect?(s.muniCd||null):null, lv01Nm:s.freeCollect?(s.lv01Nm||null):null, geoCategory:s.freeCollect?(s.geoCategory||null):null, cellId:s.freeCollect?(s.cellId||null):null, pinLat:s.freeCollect?(typeof s.pinLat==="number"?s.pinLat:null):null, pinLon:s.freeCollect?(typeof s.pinLon==="number"?s.pinLon:null):null, overrideApplied:!!s.overrideApplied }; }),
     roughStones: save.roughStones.map(function(r){ var t=new Date(r.foundAt).getTime(); return { id:r.id, localityId:r.localityId, acquiredVia:r.acquiredVia||null, foundAt:isFinite(t)?t:0, crackedAt:null, freeCollect:!!r.freeCollect, placeName:r.freeCollect?(r.placeName||null):null, muniCd:r.freeCollect?(r.muniCd||null):null, lv01Nm:r.freeCollect?(r.lv01Nm||null):null, geoCategory:r.freeCollect?(r.geoCategory||null):null, cellId:r.freeCollect?(r.cellId||null):null, pinLat:r.freeCollect?(typeof r.pinLat==="number"?r.pinLat:null):null, pinLon:r.freeCollect?(typeof r.pinLon==="number"?r.pinLon:null):null, overrideApplied:!!r.overrideApplied }; }),
     discoveries: Object.keys(save.discoveries).map(function(mid){ var d=save.discoveries[mid]; return { mineralId:mid, totalFound:d.totalFound, maxSizeMm:d.maxSizeMm, maxSizeRatio:d.maxSizeRatio, firstFoundAt:(typeof d.firstFoundAt==="number"&&isFinite(d.firstFoundAt))?Math.floor(d.firstFoundAt):0 }; }),
@@ -2214,10 +2218,19 @@ function buildExportPayload(){ settleStamina(Date.now()); persist();
      favoriteSpot: sanitizeFavoriteSpot(save.favoriteSpot) }; }
 function encodeSaveCode(payload){ var body=b64urlEncodeUtf8(JSON.stringify(payload)); return SAVE_CODE_PREFIX+body+"."+saveChecksum(body); }
 function exportSaveCode(){ return encodeSaveCode(buildExportPayload()); }
+/** 引っ越しありがとうキャンペーンが有効な場所かどうか。
+ *  GitHub Pages(chiraura7676.github.io)上でのみ有効で、それ以外の場所では
+ *  セーブコードを読み込んでも景品もモーダルも出さない。 */
+function movingCampaignActiveHost(){ try{ return location.hostname==="chiraura7676.github.io"; }catch(e){ return false; } }
 function applyImport(payload){ var ns=defaultSave(); ns.staminaV2=true;
   // インポートで入ってきたセーブはスターター配布済みとして扱う(コード内の値によらず)。
   // 古いコードを読み込み直しても二重に受け取れず、受け取り通知も出さない。
   ns.starterGiftGranted=true; ns.starterGiftNoticePending=false;
+  // 引っ越しありがとうキャンペーンの受け取り済みフラグはコード内の値を引き継ぐ。
+  // 受け取り済みのコードを読み込んでも二重には渡さない。キャンペーン追加より
+  // 前のコードには無いので、その場合は未受け取りとして扱う。
+  ns.movingCampaignGranted=payload.player.movingCampaignGranted===true;
+  ns.movingCampaignNoticePending=false;
   // 変換前のコードで自然金の発見行がモンスターゴールド分だけ汚れている
   // 場合は、書き込み前に修復する(モンスターゴールドが無いコードは無変更)。
   sanitizeNativeGoldDiscovery(payload);
@@ -2243,6 +2256,16 @@ function applyImport(payload){ var ns=defaultSave(); ns.staminaV2=true;
   // モンスターゴールドの標本を含むのに発見行がない古いコードは、発見行を補完する(無いと売った途端に図鑑の枠が消える)。
   if(!ns.discoveries[MONSTER_GOLD_VARIANT]){ var mgHeldSpecs=ns.specimens.filter(function(s){ return s.variant===MONSTER_GOLD_VARIANT; }); if(mgHeldSpecs.length>0){ var mgMaxSize=Math.max.apply(null, mgHeldSpecs.map(function(s){ return s.sizeMm; })); var mgStdMm=(MINERAL_BY_ID[MONSTER_GOLD_MINERAL_ID]&&MINERAL_BY_ID[MONSTER_GOLD_MINERAL_ID].stdMm)||8; ns.discoveries[MONSTER_GOLD_VARIANT]={ totalFound:mgHeldSpecs.length, maxSizeMm:mgMaxSize, maxSizeRatio:Math.round((mgMaxSize/mgStdMm)*100)/100, firstFoundAt:0 }; } }
   ns.inventory={}; payload.inventory.forEach(function(it){ if(it.quantity>0) ns.inventory[it.itemId]=it.quantity; });
+  // 引っ越しありがとうキャンペーン：GitHub Pages 上でのみ、まだ受け取り済みで
+  // なければ、読み込み成功直後に景品を所持品へ加えて受け取り通知を出す
+  // （スターター配布と同じ方式）。受け取り前のコードを読み込むとセーブ全体が
+  // 巻き戻るため、景品も一緒に消えて受け取り直せる（仕様通り）。
+  if(!ns.movingCampaignGranted&&movingCampaignActiveHost()){
+    ns.inventory["stadri500"]=(ns.inventory["stadri500"]||0)+2;
+    ns.inventory["genki-talisman"]=(ns.inventory["genki-talisman"]||0)+1;
+    ns.movingCampaignGranted=true;
+    ns.movingCampaignNoticePending=true;
+  }
   ns.nextId=maxSpec+1; ns.nextRoughId=maxRough+1;
   ns.assistantHire=payload.assistantHire ? { assistantId:payload.assistantHire.assistantId, dayKey:payload.assistantHire.dayKey, hiredAt:payload.assistantHire.hiredAt } : null;
   ns.toolHires=(Array.isArray(payload.toolHires)?payload.toolHires:[]).map(function(r){ return { toolId:r.toolId, dayKey:r.dayKey, hiredAt:r.hiredAt }; });
@@ -5132,7 +5155,11 @@ function renderModal(){ var root=document.getElementById("modal-root"); var h=""
   // 小悪魔助手の雇用中でも文言・見た目は通常のまま。
   // 初回起動の直列化：名前ダイアログ表示中は出さない。名前の設定／スキップで
   // 名前ダイアログが閉じた時に renderModal が再び呼ばれ、その時点で初めて表示される。
-  if(save.starterGiftNoticePending&&!ui.nameOpen){ h+='<div class="modal-bg" role="dialog" aria-modal="true" aria-label="スターター配布の通知"><div class="modal"><h3 class="font-label" style="font-size:1.25rem;font-weight:700;margin:0">スターター配布</h3><p class="small mt1" style="line-height:1.7"><strong>スタドリ500 × 3個</strong>を受け取りました。</p><p class="small mt1" style="line-height:1.7">所持品に追加しました。</p><div class="flexrow mt4"><button type="button" class="btn-accent" data-act="starterok">OK</button></div></div></div>'; }
+  if(save.starterGiftNoticePending&&!ui.nameOpen){ h+='<div class="modal-bg" role="dialog" aria-modal="true" aria-label="スターター配布の通知"><div class="modal"><h3 class="font-label" style="font-size:1.25rem;font-weight:700;margin:0">スターター配布</h3><p class="small mt1" style="line-height:1.7"><strong>スタドリ500 × 3個</strong></p><p class="small mt1" style="line-height:1.7">所持品に追加しました。</p><div class="flexrow mt4"><button type="button" class="btn-accent" data-act="starterok">OK</button></div></div></div>'; }
+  // 引っ越しありがとうキャンペーンの受け取り通知：セーブコードの読み込みで景品を
+  // 受け取った時だけ出る。未確認の間は開くたびに表示され、OKで確認済みになり
+  // 二度と出ない（スターター配布と同じ方式）。名前ダイアログ表示中は出さない。
+  if(save.movingCampaignNoticePending&&!ui.nameOpen){ h+='<div class="modal-bg" role="dialog" aria-modal="true" aria-label="引っ越しありがとうキャンペーンの通知"><div class="modal"><h3 class="font-label" style="font-size:1.25rem;font-weight:700;margin:0">引っ越しありがとうキャンペーン</h3><p class="small mt1" style="line-height:1.7">セーブデータの読み込みを確認しました。景品をお渡しします。</p><p class="small mt1" style="line-height:1.7"><strong>スタドリ500 × 2個</strong></p><p class="small mt1" style="line-height:1.7"><strong>元気盛盛不眠不休札 × 1枚</strong></p><p class="small mt1" style="line-height:1.7">所持品に追加しました。</p><div class="flexrow mt4"><button type="button" class="btn-accent" data-act="movingcampaignok">OK</button></div></div></div>'; }
   // モーダル内のスクロール位置を保持する：innerHTML の書き換えでスクロール可能な
   // 要素が破棄・再生成されると scrollTop が 0 に戻るため、書き換え前に文書順で
   // 記録し、書き換え後に同じ順番で復元する（納品モーダルの石の一覧が主対象。
@@ -5277,6 +5304,7 @@ document.addEventListener("click", function(ev){ var t=ev.target.closest("[data-
   else if(act==="oraclegomap"){ ui.tab="dex"; ui.shopNotice=""; render(); window.scrollTo(0,0); }
   else if(act==="oracleeraseshop"){ ui.oracleEraseTarget=null; ui.oracleEraseError=""; ui.tab="shop"; render(); window.scrollTo(0,0); }
   else if(act==="starterok"){ save.starterGiftNoticePending=false; persist(); renderModal(); }
+  else if(act==="movingcampaignok"){ save.movingCampaignNoticePending=false; persist(); renderModal(); }
   else if(act==="staminadrink"){ useStaminaDrink(); }
   else if(act==="staminaclose"){ ui.staminaPrompt=null; renderModal(); }
   else if(act==="oracleask"){ ui.oracleTarget=t.getAttribute("data-mid"); ui.oracleFinalCheck=false; ui.oracleError=""; renderModal(); }
