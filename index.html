@@ -610,8 +610,20 @@ var AFTER_RAIN_PICK = {1:1,2:1,3:1,4:0.85,5:0.7};
 var SIZE_MULT = { dig:1.0, pick:0.8, pan:1.0 };
 var STAMINA_MAX = 1000, STAMINA_REGEN_SEC = 12;
 var STAMINA_BOOST_BONUS = 1000, STAMINA_BOOST_DAYS = 3;
+// ---- 元気盛盛不眠不休札 ----
+// ショップで買って所持品に貯め、好きな時に使う札。使うとスタミナ上限が
+// +2000され、その場で実効上限まで全回復する。効果は使った時刻から24時間。
+// 効果中は2枚目を使えない。期限が切れても現在のスタミナは減らない（上限だけ
+// 戻り、上限を超えている間は自然回復が止まる）。コレクター報酬の
+// スタミナ上限+1000(3日間) とは加算で重なる（両方有効なら上限4000）。
+// これらの定数は loadSave() より前で定義する（読み込み時に使う定数を
+// 後ろに置いてセーブが壊れた 2026-12-11 の事故の教訓）。
+var GENKI_TALISMAN_ID = "genki-talisman";
+var GENKI_TALISMAN_BONUS = 2000;
+var GENKI_TALISMAN_DURATION_MS = 24*3600*1000;
 var STAMINA_COST = { dig:5, pan:4, pick:3 };
 var SHOP_ITEMS = [{ id:"stadri500", name:"スタドリ500", price:150000, heal:500, kind:"stamina", desc:"飲むとスタミナが500回復する栄養ドリンク。" },
+  { id:"genki-talisman", name:"元気盛盛不眠不休札", price:5000000, heal:0, kind:"genki-talisman", desc:"使うとスタミナ上限が2000増え、全回復する。効果は使った時刻から24時間続く。" },
   { id:"talisman-rain", name:"神威天恵浄雨札", price:777777, heal:0, kind:"talisman-rain", desc:"使った産地では、その日だけ雨上がりの静けさに包まれる。濡れた地面で石の色が冴え、拾うでは珍しい石が目を引くようになる。" },
   { id:"talisman-river", name:"龍神霊妙水天札", price:777777, heal:0, kind:"talisman-river", desc:"使った産地の川の状態を、その日だけ増水か渇水に変えられる。増水では水かさが増して流れが強まり、流れに洗われた石がさらうたびに見つかりやすくなる。渇水では水が引いて川底が現れ、その産地ならではの石が顔を出しやすくなる。" },
   { id:"talisman-oracle-erase", name:"轟雷神託破却札", price:100000000, heal:0, kind:"oracle-erase", desc:"天の啓示を雷で打ち砕き、無かったことにする。ありがたい御言葉を打ち消す代償として、この値段はむしろ安いくらいだ。" },
@@ -1980,7 +1992,7 @@ function collectLogHTML(){ var list=collectLog(); if(list.length===0) return "";
     h+='</div>';
     if(filtered.length>30) h+='<div class="mt2"><button type="button" class="btn-round" data-act="logshowall">'+(showAll?"閉じる":"すべて表示（残り"+(filtered.length-30)+"件）")+'</button></div>'; }
   h+='</div></details>'; return h; }
-function defaultSave(){ return { playerName:"", wallet:0, totalActions:0, stamina:STAMINA_MAX, staminaUpdatedAt:Date.now(), specimens:[], roughStones:[], discoveries:{}, meteoriteSites:[], nextId:1, nextRoughId:1, inventory:{}, staminaV2:false, assistantHire:null, toolHires:[], bonusFindDay:null, weatherTalismans:[], starterGiftGranted:false, starterGiftNoticePending:false, album:defaultAlbumSettings(), oracleReveals:[], oracleAnnounced:false, collectorOrders:[], staminaBoost:null, targetOverride:null, deliverHideLargest:false, sellRarityGuard:0, shuffleTicketBought:null, collectLog:[], favoriteSpot:null }; }
+function defaultSave(){ return { playerName:"", wallet:0, totalActions:0, stamina:STAMINA_MAX, staminaUpdatedAt:Date.now(), specimens:[], roughStones:[], discoveries:{}, meteoriteSites:[], nextId:1, nextRoughId:1, inventory:{}, staminaV2:false, assistantHire:null, toolHires:[], bonusFindDay:null, weatherTalismans:[], starterGiftGranted:false, starterGiftNoticePending:false, album:defaultAlbumSettings(), oracleReveals:[], oracleAnnounced:false, collectorOrders:[], staminaBoost:null, genkiTalisman:null, targetOverride:null, deliverHideLargest:false, sellRarityGuard:0, shuffleTicketBought:null, collectLog:[], favoriteSpot:null }; }
 /** お気に入りスポット(1ヵ所だけ)の保存値を正規化する。座標と住所が揃った
  *  オブジェクトだけを残し、それ以外は null(未登録)にする。 */
 function sanitizeFavoriteSpot(raw){ if(!raw||typeof raw!=="object") return null;
@@ -2005,6 +2017,11 @@ function parseSaveRaw(raw){ try{ var p=JSON.parse(raw); if(p && typeof p==="obje
   // コレクターの依頼：壊れた行が1つでもあれば配列全体を捨てて今日の分を作り直す。
   d.collectorOrders=sanitizeCollectorOrders(d.collectorOrders);
   if(!d.staminaBoost||typeof d.staminaBoost!=="object"||typeof d.staminaBoost.expiresDayKey!=="string") d.staminaBoost=null;
+  // 元気盛盛不眠不休札の効果期限（終了時刻）。札の追加より前のセーブには無いので
+  // 「効果なし」として読む。壊れた値は効果なしに落とす（時刻計算に JST_MS 等の
+  // 後方定義の定数は使わないこと。loadSave はそれらの代入より先に実行される）。
+  if(!d.genkiTalisman||typeof d.genkiTalisman!=="object"||typeof d.genkiTalisman.expiresAt!=="number"||!isFinite(d.genkiTalisman.expiresAt)||d.genkiTalisman.expiresAt<0) d.genkiTalisman=null;
+  else d.genkiTalisman={ expiresAt:Math.floor(d.genkiTalisman.expiresAt) };
   if(!d.targetOverride||typeof d.targetOverride!=="object"||!LOCALITY_BY_ID[d.targetOverride.localityId]||typeof d.targetOverride.dayKey!=="string") d.targetOverride=null;
   // 採集ログ：localStorage の値が壊れていても、読める行だけ残して直近500件までにする。
   d.collectLog=sanitizeCollectLog(d.collectLog);
@@ -2150,6 +2167,9 @@ function validateSavePayload(p){ if(!p||typeof p!=="object"||p.v!==1) return fal
   // sanitizeCollectorOrders が配列全体を [] にして今日の分を作り直す（§4.3／§5.5）。
   if(p.collectorOrders!==undefined && (!Array.isArray(p.collectorOrders)||p.collectorOrders.length>9)) return false;
   if(p.staminaBoost!==undefined&&p.staminaBoost!==null&&typeof p.staminaBoost!=="object") return false;
+  // 元気盛盛不眠不休札の効果期限（終了時刻）。札の追加より前のコードには無いので、
+  // 無い場合は「効果なし」として受ける。
+  if(p.genkiTalisman!==undefined&&p.genkiTalisman!==null){ var gtp=p.genkiTalisman; if(!gtp||typeof gtp!=="object"||!isIntIn(gtp.expiresAt,0,Number.MAX_SAFE_INTEGER)) return false; }
   if(p.targetOverride!==undefined&&p.targetOverride!==null&&typeof p.targetOverride!=="object") return false;
   if(p.oracleAnnounced!==undefined&&typeof p.oracleAnnounced!=="boolean") return false;
   if(p.deliverHideLargest!==undefined&&typeof p.deliverHideLargest!=="boolean") return false;
@@ -2187,6 +2207,7 @@ function buildExportPayload(){ settleStamina(Date.now()); persist();
      album: (function(){ var a=sanitizeAlbumSettings(save.album); return { owned:a.owned, cover:a.cover, background:a.background, frame:a.frame, labelGold:a.labelGold, sortKey:a.sortKey, sortDir:a.sortDir }; })(),
      collectorOrders: (Array.isArray(save.collectorOrders)?save.collectorOrders:[]).map(function(o){ return { id:o.id, dayKey:o.dayKey, collectorId:o.collectorId, slot:o.slot, difficulty:o.difficulty, contentType:o.contentType, mineralId:o.mineralId, count:o.count, rarityMin:o.rarityMin, valueThreshold:o.valueThreshold, sizeThresholdMm:o.sizeThresholdMm, rewardKind:o.rewardKind, rewardDetail:o.rewardDetail, status:o.status, visible:o.visible, createdAt:o.createdAt }; }),
      staminaBoost: (save.staminaBoost&&typeof save.staminaBoost.expiresDayKey==="string")?{ expiresDayKey:save.staminaBoost.expiresDayKey }:null,
+     genkiTalisman: (save.genkiTalisman&&typeof save.genkiTalisman.expiresAt==="number"&&isFinite(save.genkiTalisman.expiresAt)&&save.genkiTalisman.expiresAt>0)?{ expiresAt:Math.floor(save.genkiTalisman.expiresAt) }:null,
      targetOverride: (save.targetOverride&&LOCALITY_BY_ID[save.targetOverride.localityId]&&typeof save.targetOverride.dayKey==="string")?{ localityId:save.targetOverride.localityId, dayKey:save.targetOverride.dayKey }:null,
      deliverHideLargest: !!save.deliverHideLargest, sellRarityGuard: (save.sellRarityGuard===3||save.sellRarityGuard===4||save.sellRarityGuard===5)?save.sellRarityGuard:0,
      shuffleTicketBought: (save.shuffleTicketBought&&typeof save.shuffleTicketBought==="object"&&typeof save.shuffleTicketBought.dayKey==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(save.shuffleTicketBought.dayKey)&&isIntIn(save.shuffleTicketBought.count,0,3)) ? { dayKey:save.shuffleTicketBought.dayKey, count:save.shuffleTicketBought.count } : null,
@@ -2232,6 +2253,7 @@ function applyImport(payload){ var ns=defaultSave(); ns.staminaV2=true;
   ns.oracleAnnounced=payload.oracleAnnounced===true;
   ns.collectorOrders=sanitizeCollectorOrders(payload.collectorOrders);
   ns.staminaBoost=(payload.staminaBoost&&typeof payload.staminaBoost==="object"&&typeof payload.staminaBoost.expiresDayKey==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(payload.staminaBoost.expiresDayKey))?{ expiresDayKey:payload.staminaBoost.expiresDayKey }:null;
+  ns.genkiTalisman=(payload.genkiTalisman&&typeof payload.genkiTalisman==="object"&&isIntIn(payload.genkiTalisman.expiresAt,0,Number.MAX_SAFE_INTEGER))?{ expiresAt:payload.genkiTalisman.expiresAt }:null;
   ns.targetOverride=(payload.targetOverride&&typeof payload.targetOverride==="object"&&typeof payload.targetOverride.localityId==="string"&&LOCALITY_BY_ID[payload.targetOverride.localityId]&&typeof payload.targetOverride.dayKey==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(payload.targetOverride.dayKey))?{ localityId:payload.targetOverride.localityId, dayKey:payload.targetOverride.dayKey }:null;
   ns.deliverHideLargest=payload.deliverHideLargest===true;
   ns.sellRarityGuard=(payload.sellRarityGuard===3||payload.sellRarityGuard===4||payload.sellRarityGuard===5)?payload.sellRarityGuard:0;
@@ -2264,12 +2286,37 @@ if(!save.starterGiftGranted){ save.inventory["stadri500"]=(save.inventory["stadr
 function itemCount(id){ return (save.inventory&&save.inventory[id])||0; }
 
 // ---- stamina ----
-function settleStamina(nowMs, maxOverride){ var max=(typeof maxOverride==="number"&&isFinite(maxOverride))?maxOverride:effectiveStaminaMax(), intervalMs=STAMINA_REGEN_SEC*1000; var stored=save.stamina, anchor=save.staminaUpdatedAt;
-  if(anchor<=0 || stored>=max){ save.stamina=max; save.staminaUpdatedAt=nowMs; return {current:max,nextRegenSeconds:null}; }
-  var gained=Math.floor(Math.max(0,nowMs-anchor)/intervalMs); var current=Math.min(max, stored+gained);
-  if(current>=max){ save.stamina=max; save.staminaUpdatedAt=nowMs; return {current:max,nextRegenSeconds:null}; }
-  var effAnchor=anchor+gained*intervalMs; save.stamina=current; save.staminaUpdatedAt=effAnchor;
-  return { current:current, nextRegenSeconds:Math.max(1, Math.ceil((effAnchor+intervalMs-nowMs)/1000)) }; }
+function settleStamina(nowMs, maxOverride){ var intervalMs=STAMINA_REGEN_SEC*1000; var stored=save.stamina, anchor=save.staminaUpdatedAt;
+  var hasOverride=(typeof maxOverride==="number"&&isFinite(maxOverride));
+  var curMax=hasOverride?maxOverride:effectiveStaminaMax();
+  if(typeof stored!=="number"||!isFinite(stored)||stored<0) stored=0;
+  if(typeof anchor!=="number"||!isFinite(anchor)||anchor<=0){ save.stamina=curMax; save.staminaUpdatedAt=nowMs; return {current:curMax,nextRegenSeconds:null}; }
+  if(anchor>nowMs) anchor=nowMs;
+  // 回復の区間計算：放置の間にブーストや元気盛盛不眠不休札の期限が切れていた
+  // 場合に備え、上限が変わる時刻で区間を区切り、区間ごとの上限で回復を積む。
+  // 期限切れで上限が下がっても現在のスタミナは減らさない（上限を超えている間は
+  // 回復が止まり、上限未満まで使えば再開する）。
+  var bounds=[anchor];
+  if(!hasOverride){
+    var gExp=(save.genkiTalisman&&typeof save.genkiTalisman.expiresAt==="number"&&isFinite(save.genkiTalisman.expiresAt))?save.genkiTalisman.expiresAt:null;
+    if(gExp!==null&&gExp>anchor&&gExp<nowMs) bounds.push(gExp);
+    var bExp=staminaBoostExpiresAtMs();
+    if(bExp!==null&&bExp>anchor&&bExp<nowMs) bounds.push(bExp);
+  }
+  bounds.push(nowMs);
+  bounds.sort(function(a,b){ return a-b; });
+  var current=stored, cursor=anchor;
+  for(var bi=0; bi<bounds.length-1; bi++){ var segStart=bounds[bi], segEnd=bounds[bi+1]; if(segEnd<=segStart) continue;
+    var segMax=hasOverride?maxOverride:staminaMaxAt(segStart);
+    if(current>=segMax){ cursor=segEnd; continue; }
+    var gained=Math.floor(Math.max(0, segEnd-cursor)/intervalMs);
+    if(gained>segMax-current) gained=segMax-current;
+    current+=gained; cursor+=gained*intervalMs;
+    if(current>=segMax) cursor=segEnd;
+  }
+  if(current>=curMax){ save.stamina=current; save.staminaUpdatedAt=nowMs; return {current:current,nextRegenSeconds:null}; }
+  save.stamina=current; save.staminaUpdatedAt=cursor;
+  return { current:current, nextRegenSeconds:Math.max(1, Math.ceil((cursor+intervalMs-nowMs)/1000)) }; }
 
 // ---- daily / weekly (JST, deterministic) ----
 var JST_MS=9*3600*1000, WEEK_MS=7*24*3600*1000;
@@ -3042,8 +3089,43 @@ function loadStaminaBoost(){ var b=save && save.staminaBoost;
   if(b.expiresDayKey < jstDayKey(Date.now())) return null;
   return { expiresDayKey: b.expiresDayKey };
 }
-/** 実効スタミナ上限 = 基本上限 + 有効なブーストのボーナス。 */
-function effectiveStaminaMax(){ return STAMINA_MAX + (loadStaminaBoost() ? STAMINA_BOOST_BONUS : 0); }
+/** 指定時刻にスタミナ上限アップが有効か（オフライン回復の区間計算用）。 */
+function staminaBoostActiveAt(timeMs){ var b=save && save.staminaBoost;
+  if(!b || typeof b!=="object" || typeof b.expiresDayKey!=="string") return false;
+  return b.expiresDayKey >= jstDayKey(timeMs);
+}
+/** スタミナ上限アップが切れる時刻（expiresDayKey の翌日0時・JST）。無い時は null。 */
+function staminaBoostExpiresAtMs(){ var b=save && save.staminaBoost;
+  if(!b || typeof b!=="object" || typeof b.expiresDayKey!=="string") return null;
+  var parts=b.expiresDayKey.split("-"); var y=parseInt(parts[0],10), mo=parseInt(parts[1],10), d=parseInt(parts[2],10);
+  if(!isFinite(y)||!isFinite(mo)||!isFinite(d)) return null;
+  return Date.UTC(y, mo-1, d) - JST_MS + 24*3600*1000;
+}
+/** 期限日キー（YYYY-MM-DD）を「○月○日」の表記にする。 */
+function boostDayLabel(dayKey){ var parts=String(dayKey||"").split("-"); var mo=parseInt(parts[1],10), d=parseInt(parts[2],10);
+  if(!isFinite(mo)||!isFinite(d)) return String(dayKey||"");
+  return mo+"月"+d+"日";
+}
+/** 有効な元気盛盛不眠不休札の効果。期限切れ・行なしの時は null。 */
+function loadGenkiTalisman(nowMs){ var g=save && save.genkiTalisman; var now=(typeof nowMs==="number"&&isFinite(nowMs))?nowMs:Date.now();
+  if(!g || typeof g!=="object" || typeof g.expiresAt!=="number" || !isFinite(g.expiresAt)) return null;
+  if(g.expiresAt<=now) return null;
+  return { expiresAt: g.expiresAt };
+}
+/** 元気盛盛不眠不休札の残り時間の表示（1分単位・切り上げ）。効果が無い時は ""。 */
+function genkiRemainLabel(nowMs){ var g=loadGenkiTalisman(nowMs); if(!g) return "";
+  var now=(typeof nowMs==="number"&&isFinite(nowMs))?nowMs:Date.now();
+  var mins=Math.max(1, Math.ceil((g.expiresAt-now)/60000));
+  return Math.floor(mins/60)+"時間"+(mins%60)+"分";
+}
+/** 実効スタミナ上限 = 基本1000 + ブースト1000（有効時） + 元気盛盛不眠不休札2000（有効時）。 */
+function effectiveStaminaMax(){ return STAMINA_MAX + (loadStaminaBoost() ? STAMINA_BOOST_BONUS : 0) + (loadGenkiTalisman() ? GENKI_TALISMAN_BONUS : 0); }
+/** 指定時刻時点の実効スタミナ上限（オフライン回復の区間計算用）。 */
+function staminaMaxAt(timeMs){ var max=STAMINA_MAX;
+  if(staminaBoostActiveAt(timeMs)) max+=STAMINA_BOOST_BONUS;
+  var g=save && save.genkiTalisman;
+  if(g && typeof g.expiresAt==="number" && isFinite(g.expiresAt) && g.expiresAt>timeMs) max+=GENKI_TALISMAN_BONUS;
+  return max; }
 
 /** 今日（JST）有効な狙い目の上書き先の産地ID。無い時は null。 */
 function targetOverrideLocalityId(){ var ov=save && save.targetOverride;
@@ -3591,7 +3673,7 @@ function sanitizeCollectorOrders(raw){
   });
 }
 var regenLeft=null, regenTimer=null;
-function startRegenTicker(){ if(regenTimer) clearInterval(regenTimer); regenTimer=setInterval(function(){ if(regenLeft===null) return; if(regenLeft<=0){ applyStaminaRegen(); return; } regenLeft-=1; var el=document.getElementById("regen-text"); if(el) el.textContent="(次回復まで あと"+fmtRegen(Math.max(0,regenLeft))+")"; var el2=document.getElementById("stamina-wait"); if(el2) el2.textContent=koakumaActive()?"スタミナが足りないみたい…次回復まで あと"+fmtRegen(Math.max(0,regenLeft))+"待っててね♡":"スタミナが尽きています。次回復まで あと"+fmtRegen(Math.max(0,regenLeft))+"お待ちください。"; },1000); }
+function startRegenTicker(){ if(regenTimer) clearInterval(regenTimer); regenTimer=setInterval(function(){ var gel=document.getElementById("genki-remain"); if(gel){ if(!loadGenkiTalisman()){ render(); return; } gel.textContent="元気盛盛不眠不休札：残り"+genkiRemainLabel(); } if(regenLeft===null) return; if(regenLeft<=0){ applyStaminaRegen(); return; } regenLeft-=1; var el=document.getElementById("regen-text"); if(el) el.textContent="(次回復まで あと"+fmtRegen(Math.max(0,regenLeft))+")"; var el2=document.getElementById("stamina-wait"); if(el2) el2.textContent=koakumaActive()?"スタミナが足りないみたい…次回復まで あと"+fmtRegen(Math.max(0,regenLeft))+"待っててね♡":"スタミナが尽きています。次回復まで あと"+fmtRegen(Math.max(0,regenLeft))+"お待ちください。"; },1000); }
 // 回復の瞬間は全画面を描き直さず、スタミナ表示と地図タブの行動ボタンだけをその場で更新する(図鑑の開閉状態などを壊さないため)
 function applyStaminaRegen(){ var st=staminaInfo(); regenLeft=st.nextRegenSeconds;
   var sc=document.getElementById("stamina-count"); if(sc) sc.textContent=st.current+"/"+st.max;
@@ -4041,8 +4123,8 @@ function completeCollect(main, action, findAgain){
   persist(); render(); }
 function doAction(localityId, action){ var loc=LOCALITY_BY_ID[localityId]; if(!loc||loc.actions.indexOf(action)<0){ ui.actionError="その産地ではその行動はできません。"; render(); return; }
   var cost=staminaCost(action);
-  var st=staminaInfo(); if(st.current<cost){ ui.actionError=""; ui.staminaPrompt={ action:action, cost:cost, current:st.current, max:STAMINA_MAX, nextRegenSeconds:st.nextRegenSeconds }; render(); return; }
-  var wasFull = st.current>=STAMINA_MAX; save.stamina=st.current-cost; if(wasFull) save.staminaUpdatedAt=Date.now(); save.totalActions+=1;
+  var st=staminaInfo(); if(st.current<cost){ ui.actionError=""; ui.staminaPrompt={ action:action, cost:cost, current:st.current, max:st.max, nextRegenSeconds:st.nextRegenSeconds }; render(); return; }
+  var wasFull = st.current>=st.max; save.stamina=st.current-cost; if(wasFull) save.staminaUpdatedAt=Date.now(); save.totalActions+=1;
   ui.actionError="";
   var week=currentWeek(); var main=doFind(loc, action, week);
   completeCollect(main, action, function(){ return doFind(loc, action, week); }); }
@@ -4055,8 +4137,8 @@ function doFreeAction(action){
   if(action==="pan"&&!res.nearWater){ ui.actionError="この地点の近くに水辺がないため、「さらう」はできません。"; render(); return; }
   var cat=geoCatById(res.categoryId); if(!cat){ ui.actionError="その地点の地質データがありません。"; render(); return; }
   var cost=staminaCost(action);
-  var st=staminaInfo(); if(st.current<cost){ ui.actionError=""; ui.staminaPrompt={ action:action, cost:cost, current:st.current, max:STAMINA_MAX, nextRegenSeconds:st.nextRegenSeconds }; render(); return; }
-  var wasFull = st.current>=STAMINA_MAX; save.stamina=st.current-cost; if(wasFull) save.staminaUpdatedAt=Date.now(); save.totalActions+=1;
+  var st=staminaInfo(); if(st.current<cost){ ui.actionError=""; ui.staminaPrompt={ action:action, cost:cost, current:st.current, max:st.max, nextRegenSeconds:st.nextRegenSeconds }; render(); return; }
+  var wasFull = st.current>=st.max; save.stamina=st.current-cost; if(wasFull) save.staminaUpdatedAt=Date.now(); save.totalActions+=1;
   ui.actionError="";
   var week=currentWeek(); var dayKey=jstDayKey(Date.now());
   var cond=freeCondition(res.cellId, dayKey);
@@ -4160,6 +4242,8 @@ function useItem(id){ var item=shopItemById(id); var citem=item?null:COLLECTOR_I
     ui.actionError=""; ui.shopNotice= koakumaHired() ? (citem.name+"を使ったよ♡ スタミナが "+cbefore+" → "+save.stamina+" に回復したんだって。これでまたカッコよく採集できるね♡") : (citem.name+"を使いました。スタミナが "+cbefore+" → "+save.stamina+" に回復しました。"); persist(); render(); return;
   }
   if(!item) return;
+  // 元気盛盛不眠不休札は専用処理（効果中の二重使用を消費前に止める）。
+  if(item.id===GENKI_TALISMAN_ID){ useGenkiTalisman(); return; }
   // 轟雷神託破却札はその場では使わず、図鑑の御神託カードから使う
   // (開発版 useItem は oracle-erase を拒否し、eraseOracle 経由でのみ消費する)。
   if(item.kind==="oracle-erase"){ ui.tab="dex"; ui.shopNotice=""; render(); window.scrollTo(0,0); return; }
@@ -4204,6 +4288,21 @@ function useTalisman(){ var tu=ui.talismanUse; if(!tu) return; var item=shopItem
   var effectLabel=item.kind==="talisman-rain"?"雨上がり":(riverChoice==="flood"?"増水":"渇水");
   ui.talismanUse=null; ui.talismanError="";
   ui.talismanNotice=item.name+"を"+loc.name+"で使いました。今日いっぱい「"+effectLabel+"」の状態になります(残り "+itemCount(item.id)+"個)。";
+  persist(); render(); }
+/** 元気盛盛不眠不休札を使う。効果中は消費せず理由を知らせる（消費事故防止のため、
+ *  検証はすべて消費より前に行う）。使うと期限は「使った時刻から24時間」に設定され、
+ *  スタミナは実効上限（ブーストと重なれば4000）まで全回復する。 */
+function useGenkiTalisman(){ var item=shopItemById(GENKI_TALISMAN_ID); if(!item) return;
+  var active=loadGenkiTalisman();
+  if(active){ ui.actionError=item.name+"は効果中です（残り"+genkiRemainLabel()+"）。効果が切れるまで次は使えません。"; ui.shopNotice=""; render(); return; }
+  var cnt=itemCount(item.id); if(cnt<=0){ ui.actionError=item.name+"を持っていません。ショップで購入してください。"; ui.shopNotice=""; render(); return; }
+  var now=Date.now();
+  staminaInfo();
+  save.inventory[item.id]=cnt-1;
+  save.genkiTalisman={ expiresAt: now+GENKI_TALISMAN_DURATION_MS };
+  var newMax=effectiveStaminaMax();
+  save.stamina=newMax; save.staminaUpdatedAt=now;
+  ui.actionError=""; ui.shopNotice=item.name+"を使いました。スタミナが全回復し、上限が"+newMax+"になりました。効果は使った時刻から24時間続きます。効果が切れても今のスタミナは減りません（上限を超えている間は自然回復が止まります）。";
   persist(); render(); }
 function useStaminaDrink(){ var item=shopItemById("stadri500"); var cnt=item?itemCount(item.id):0; var st=staminaInfo();
   if(!item||cnt<=0||st.current>=st.max){ ui.staminaPrompt=null; render(); return; }
@@ -4352,6 +4451,8 @@ function render(){
   var curTools=activeTools();
   if(curTools.length>0) h+='<span>今日の道具 <strong>'+esc(curTools.map(function(t){return t.name;}).join("・"))+'</strong></span>';
   h+='<span>スタミナ <strong id="stamina-count">'+st.current+'/'+st.max+'</strong>'+(regenLeft!==null?'<span id="regen-text">(次回復まで あと'+fmtRegen(Math.max(0,regenLeft))+')</span>':"")+'</span>';
+  var hdrGenki=loadGenkiTalisman(); if(hdrGenki) h+='<span id="genki-remain">元気盛盛不眠不休札：残り'+esc(genkiRemainLabel())+'</span>';
+  var hdrBoost=loadStaminaBoost(); if(hdrBoost) h+='<span>スタミナ上限+1000(3日間)（'+esc(boostDayLabel(hdrBoost.expiresDayKey))+'まで）</span>';
   h+='<span>標本 <strong>'+specimens.length+'</strong></span><span>図鑑 <strong>'+dexPct+'%('+dexCount+'/'+dexTotal+'種)</strong></span><span>未開の原石 <strong>'+save.roughStones.length+'</strong></span><span>採集回数 <strong>'+save.totalActions+'</strong></span></div>';
   var tabs=[["map","地図と採集"],["collection","標本 ("+specimens.length+")"],["dex","図鑑 ("+dexCount+")"],["favorites","アルバム"],["rough","原石 ("+save.roughStones.length+")"],["items","所持品"],["shop","ショップ"],["assistants","助手"],["orders","依頼"]];
   h+='<nav class="tabs" aria-label="画面切り替え"><div class="tabrow" role="tablist">';
@@ -4686,7 +4787,8 @@ function render(){
     if(totalItems===0){ h+='<p class="card center" style="padding:1.5rem;font-size:14px;color:var(--dim)">所持品はまだありません。「ショップ」タブで買い物ができます。</p><p class="center"><button type="button" class="btn-round on" data-act="tab" data-tab="shop">ショップへ行く</button></p>'; }
     else { h+='<ul class="roughlist">';
       SHOP_ITEMS.forEach(function(it){ if(COLLECTOR_ITEM_BY_ID[it.id]) return; var cnt=itemCount(it.id); if(cnt<=0) return; var full=st.current>=st.max; var isTalisman=it.kind&&it.kind!=="stamina";
-        if(it.kind==="oracle-erase"){ h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'</p><p style="font-size:12px" class="dim">使用場所：図鑑／効果：御神託をひとつ取消す</p></div><button type="button" class="btn-round on" data-act="oraclegomap" style="flex-shrink:0">図鑑で使う</button></li>'; }
+        if(it.id===GENKI_TALISMAN_ID){ var gActive=!!loadGenkiTalisman(); h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'</p>'+(gActive?'<p style="font-size:12px;font-weight:600;color:var(--brass);margin:.25rem 0 0">効果中です（残り'+esc(genkiRemainLabel())+'）。効果が切れるまで次は使えません。</p>':"")+'</div><button type="button" class="btn-round on" data-act="useitem" data-id="'+it.id+'" '+(gActive?"disabled":"")+' style="flex-shrink:0">使う</button></li>'; }
+        else if(it.kind==="oracle-erase"){ h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'</p><p style="font-size:12px" class="dim">使用場所：図鑑／効果：御神託をひとつ取消す</p></div><button type="button" class="btn-round on" data-act="oraclegomap" style="flex-shrink:0">図鑑で使う</button></li>'; }
         else if(isTalisman){ h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'</p></div><button type="button" class="btn-round on" data-act="talismangomap" style="flex-shrink:0">産地で使う</button></li>'; }
         else h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'(スタミナは最大'+st.max+'で頭打ち)</p>'+(full?'<p style="font-size:12px;font-weight:600;color:var(--brass);margin:.25rem 0 0">スタミナが全快のため、今は使えません。</p>':"")+'</div><button type="button" class="btn-round on" data-act="useitem" data-id="'+it.id+'" '+(full?"disabled":"")+' style="flex-shrink:0">使う</button></li>'; });
       // コレクターの依頼でもらった券・札・スタドリ1000。種類ごとに使い方が違うので、種類別のボタンで使う（開発版 App.tsx と同一）。
@@ -4724,28 +4826,30 @@ function render(){
       COLLECTOR_ITEMS.forEach(function(it){ var oc=itemCount(it.id); if(oc>0) h+='<li style="display:flex;justify-content:space-between"><span>'+esc(it.name)+'</span><span class="dim">×'+oc+'</span></li>'; });
       h+='</ul>'; }
     h+='</div>';
-    var renderShopCard=function(it){ var cnt=itemCount(it.id); var afford=save.wallet>=it.price; var full=st.current>=st.max; var isTalisman=it.kind&&it.kind!=="stamina";
+    var renderShopCard=function(it){ var cnt=itemCount(it.id); var afford=save.wallet>=it.price; var full=st.current>=st.max; var isGenki=it.id===GENKI_TALISMAN_ID; var gActive=isGenki&&!!loadGenkiTalisman(); var isTalisman=it.kind&&it.kind!=="stamina"&&!isGenki;
       var boughtToday=it.kind==="ticket-shuffle"?shuffleTicketBoughtToday():0; var soldOut=it.kind==="ticket-shuffle"&&boughtToday>=SHUFFLE_TICKET_SHOP_DAILY_LIMIT;
       var infoBox=function(label, value){ return '<div style="border-radius:var(--radius);padding:.5rem;background:var(--surface-2)"><dt style="font-size:11px;color:var(--dim)">'+label+'</dt><dd style="margin:0;font-size:1rem;font-weight:700">'+value+'</dd></div>'; };
       h+='<article class="card" style="padding:1rem"><div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem"><h3 class="font-label" style="font-size:1.25rem;font-weight:700;margin:0">'+esc(it.name)+'</h3><span class="chip" style="padding:.25rem .75rem;font-size:14px">'+yen(it.price)+'</span></div>';
       h+='<p class="small dim mt1" style="line-height:1.6">'+esc(it.desc)+'</p>';
       h+='<dl style="margin:.75rem 0 0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:.5rem;text-align:center">';
-      if(!isTalisman) h+=infoBox("回復量","スタミナ +"+it.heal)+infoBox("所持数",cnt+"個")+infoBox("現在のスタミナ",st.current+"/"+st.max);
+      if(isGenki) h+=infoBox("使用場所","所持品")+infoBox("所持数",cnt+"個")+infoBox("効果","24時間 上限+2000・全回復");
+      else if(!isTalisman) h+=infoBox("回復量","スタミナ +"+it.heal)+infoBox("所持数",cnt+"個")+infoBox("現在のスタミナ",st.current+"/"+st.max);
       else if(it.kind==="oracle-erase") h+=infoBox("使用場所","図鑑")+infoBox("所持数",cnt+"枚")+infoBox("効果","御神託をひとつ取消す");
       else if(it.kind==="ticket-shuffle") h+=infoBox("使用場所","依頼タブ")+infoBox("所持数",cnt+"枚")+infoBox("本日あと",(SHUFFLE_TICKET_SHOP_DAILY_LIMIT-boughtToday)+"枚");
       else h+=infoBox("使用場所","名産地スポット")+infoBox("所持数",cnt+"個")+infoBox("効果","その日限り");
       h+='</dl>';
       if(!afford) h+='<p class="mt2" style="font-size:13px;font-weight:600;color:var(--brass)">所持金が'+yen(it.price-save.wallet)+'足りません。標本を売却すると所持金が増えます。</p>';
       if(soldOut) h+='<p class="mt2" style="font-size:13px;font-weight:600;color:var(--brass)">本日は売り切れです。深夜0時になるとまた買えます。</p>';
-      if(!isTalisman&&cnt>0&&full) h+='<p class="mt2" style="font-size:13px;color:var(--dim)">スタミナが全快のため、今は使えません。</p>';
+      if(!isTalisman&&!isGenki&&cnt>0&&full) h+='<p class="mt2" style="font-size:13px;color:var(--dim)">スタミナが全快のため、今は使えません。</p>';
+      if(gActive) h+='<p class="mt2" style="font-size:13px;font-weight:600;color:var(--brass)">効果中です（残り'+esc(genkiRemainLabel())+'）。効果が切れるまで次は使えません。</p>';
       h+='<div class="flexrow mt3"><button type="button" class="btn-accent" data-act="buyitem" data-id="'+it.id+'" '+((afford&&!soldOut)?"":"disabled")+' aria-label="'+esc(it.name)+'を'+yen(it.price)+'で買う">買う('+yen(it.price)+')</button>';
       if(it.kind==="oracle-erase") h+='<button type="button" data-act="oraclegomap" '+(cnt>0?"":"disabled")+' style="flex:1;border-radius:var(--radius);padding:.75rem 1rem;font-size:1rem;font-weight:700;background:var(--surface);color:var(--text);border:1px solid var(--brass);opacity:'+(cnt>0?"1":".4")+'" aria-label="'+esc(it.name)+'を使う御神託のカードを開く(所持 '+cnt+'枚)">図鑑で使う(残り '+cnt+'枚)</button>';
       else if(it.kind==="ticket-shuffle"){ /* 使うのは依頼タブ・所持品タブから。ショップでは買うだけ。 */ }
       else if(isTalisman) h+='<button type="button" data-act="talismangomap" '+(cnt>0?"":"disabled")+' style="flex:1;border-radius:var(--radius);padding:.75rem 1rem;font-size:1rem;font-weight:700;background:var(--surface);color:var(--text);border:1px solid var(--brass);opacity:'+(cnt>0?"1":".4")+'" aria-label="'+esc(it.name)+'を使う産地を選ぶ(所持 '+cnt+'個)">産地で使う(残り '+cnt+'個)</button>';
-      else h+='<button type="button" data-act="useitem" data-id="'+it.id+'" '+((cnt===0||full)?"disabled":"")+' style="flex:1;border-radius:var(--radius);padding:.75rem 1rem;font-size:1rem;font-weight:700;background:var(--surface);color:var(--text);border:1px solid var(--brass);opacity:'+((cnt===0||full)?".4":"1")+'" aria-label="'+esc(it.name)+'を使う(所持 '+cnt+'個)">使う(残り '+cnt+'個)</button>';
+      else h+='<button type="button" data-act="useitem" data-id="'+it.id+'" '+((cnt===0||(isGenki?gActive:full))?"disabled":"")+' style="flex:1;border-radius:var(--radius);padding:.75rem 1rem;font-size:1rem;font-weight:700;background:var(--surface);color:var(--text);border:1px solid var(--brass);opacity:'+((cnt===0||(isGenki?gActive:full))?".4":"1")+'" aria-label="'+esc(it.name)+'を使う(所持 '+cnt+'個)">使う(残り '+cnt+'個)</button>';
       h+='</div></article>'; };
     h+='<div style="display:grid;gap:.75rem">';
-    SHOP_ITEMS.filter(function(it){ return !it.kind||it.kind==="stamina"; }).forEach(renderShopCard);
+    SHOP_ITEMS.filter(function(it){ return !it.kind||it.kind==="stamina"||it.kind==="genki-talisman"; }).forEach(renderShopCard);
     h+='</div>';
     h+='<h3 class="font-label" style="font-size:1.125rem;font-weight:700;margin:1.5rem 0 .25rem">一日限りの道具</h3>';
     h+='<p class="small dim mb3" style="line-height:1.6">買ったその日いっぱいだけ有効な、使い切りの道具です。3種とも同時に有効にでき、助手とも重ねて使えます。同じ道具は1日に1つまでです。</p>';
@@ -4764,7 +4868,7 @@ function render(){
       h+='</article>'; });
     h+='</div>';
     h+='<div style="display:grid;gap:.75rem;margin-top:1.5rem">';
-    SHOP_ITEMS.filter(function(it){ return it.kind&&it.kind!=="stamina"; }).forEach(renderShopCard);
+    SHOP_ITEMS.filter(function(it){ return it.kind&&it.kind!=="stamina"&&it.kind!=="genki-talisman"; }).forEach(renderShopCard);
     h+='</div>';
     h+='<h3 class="font-label" style="font-size:1.125rem;font-weight:700;margin:1.5rem 0 .25rem">アルバム装飾</h3>';
     h+='<p class="small dim mb3" style="line-height:1.6">お気に入りアルバムの見た目を変える、買い切りの装飾です。買った装飾は「アルバム」タブでいつでも切り替えられます。</p>';
