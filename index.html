@@ -2218,10 +2218,20 @@ function buildExportPayload(){ settleStamina(Date.now()); persist();
      favoriteSpot: sanitizeFavoriteSpot(save.favoriteSpot) }; }
 function encodeSaveCode(payload){ var body=b64urlEncodeUtf8(JSON.stringify(payload)); return SAVE_CODE_PREFIX+body+"."+saveChecksum(body); }
 function exportSaveCode(){ return encodeSaveCode(buildExportPayload()); }
-/** 引っ越しありがとうキャンペーンが有効な場所かどうか。
- *  GitHub Pages(chiraura7676.github.io)上でのみ有効で、それ以外の場所では
+/* ==== 引っ越しありがとうキャンペーン ON/OFF フラグ ====
+ * キャンペーンを再開するには、この値を true に変えるだけでよい。
+ * true に戻せば、GitHub Pages 上でセーブコードを読み込んだ際に
+ * 景品付与（スタドリ500×2＋元気盛盛不眠不休札×1）と通知モーダルが
+ * 再び動く（景品付与・モーダル文面・受け取り済みフラグのコードは
+ * すべて残してある）。無効化中（false）は、どのホストでも景品は
+ * 付与されず、モーダルも表示されない。すでに受け取り済みのセーブや
+ * 受け取った景品には影響しない。 */
+var MOVING_CAMPAIGN_ENABLED = false;
+/** 引っ越しありがとうキャンペーンが有効かどうか。
+ *  フラグが OFF の間は常に無効。フラグが ON の時は GitHub Pages
+ *  (chiraura7676.github.io)上でのみ有効で、それ以外の場所では
  *  セーブコードを読み込んでも景品もモーダルも出さない。 */
-function movingCampaignActiveHost(){ try{ return location.hostname==="chiraura7676.github.io"; }catch(e){ return false; } }
+function movingCampaignActiveHost(){ if(!MOVING_CAMPAIGN_ENABLED) return false; try{ return location.hostname==="chiraura7676.github.io"; }catch(e){ return false; } }
 function applyImport(payload){ var ns=defaultSave(); ns.staminaV2=true;
   // インポートで入ってきたセーブはスターター配布済みとして扱う(コード内の値によらず)。
   // 古いコードを読み込み直しても二重に受け取れず、受け取り通知も出さない。
@@ -5159,7 +5169,7 @@ function renderModal(){ var root=document.getElementById("modal-root"); var h=""
   // 引っ越しありがとうキャンペーンの受け取り通知：セーブコードの読み込みで景品を
   // 受け取った時だけ出る。未確認の間は開くたびに表示され、OKで確認済みになり
   // 二度と出ない（スターター配布と同じ方式）。名前ダイアログ表示中は出さない。
-  if(save.movingCampaignNoticePending&&!ui.nameOpen){ h+='<div class="modal-bg" role="dialog" aria-modal="true" aria-label="引っ越しありがとうキャンペーンの通知"><div class="modal"><h3 class="font-label" style="font-size:1.25rem;font-weight:700;margin:0">引っ越しありがとうキャンペーン</h3><p class="small mt1" style="line-height:1.7">セーブデータの読み込みを確認しました。景品をお渡しします。</p><p class="small mt1" style="line-height:1.7"><strong>スタドリ500 × 2個</strong></p><p class="small mt1" style="line-height:1.7"><strong>元気盛盛不眠不休札 × 1枚</strong></p><p class="small mt1" style="line-height:1.7">所持品に追加しました。</p><div class="flexrow mt4"><button type="button" class="btn-accent" data-act="movingcampaignok">OK</button></div></div></div>'; }
+  if(MOVING_CAMPAIGN_ENABLED&&save.movingCampaignNoticePending&&!ui.nameOpen){ h+='<div class="modal-bg" role="dialog" aria-modal="true" aria-label="引っ越しありがとうキャンペーンの通知"><div class="modal"><h3 class="font-label" style="font-size:1.25rem;font-weight:700;margin:0">引っ越しありがとうキャンペーン</h3><p class="small mt1" style="line-height:1.7">セーブデータの読み込みを確認しました。景品をお渡しします。</p><p class="small mt1" style="line-height:1.7"><strong>スタドリ500 × 2個</strong></p><p class="small mt1" style="line-height:1.7"><strong>元気盛盛不眠不休札 × 1枚</strong></p><p class="small mt1" style="line-height:1.7">所持品に追加しました。</p><div class="flexrow mt4"><button type="button" class="btn-accent" data-act="movingcampaignok">OK</button></div></div></div>'; }
   // モーダル内のスクロール位置を保持する：innerHTML の書き換えでスクロール可能な
   // 要素が破棄・再生成されると scrollTop が 0 に戻るため、書き換え前に文書順で
   // 記録し、書き換え後に同じ順番で復元する（納品モーダルの石の一覧が主対象。
