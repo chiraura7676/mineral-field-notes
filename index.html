@@ -4126,8 +4126,9 @@ function doFind(loc, action, week, freeLabel){ var occult=currentAssistantId()==
   // rollMonsterGold と同一の条件)。拾う・さらう・原石割り・自由採集は
   // 変化しない。所持中に1件でもある間は変化しない。眼鏡助手の追加発見も
   // doFind を通るので同じ変換があり得る。ティア制の値・自動お気に入りで、
-  // 鑑定助手の+25%ブーストは付けない。自然金の発見記録には触れず、
-  // 変種 id で別に記録する。
+  // 変換が起きた時点で鑑定助手が有効なら、査定額だけに+25%ブーストを
+  // 焼き込む(サイズ・重さ・変換率は対象外。取得済みの標本には遡らない)。
+  // 自然金の発見記録には触れず、変種 id で別に記録する。
   var locIdForFind=freeLabel?FREE_LOCALITY_ID:loc.id;
   var isMonsterGold = action==="dig" && m.id===MONSTER_GOLD_MINERAL_ID && locIdForFind===MONSTER_GOLD_LOCALITY_ID
     && !save.specimens.some(function(x){ return x.variant===MONSTER_GOLD_VARIANT; })
@@ -4137,7 +4138,12 @@ function doFind(loc, action, week, freeLabel){ var occult=currentAssistantId()==
   // recordDiscovery を呼ぶ前に読むこと(呼ぶと totalFound が増える)。
   var mgTier=isMonsterGold?monsterGoldTier(monsterGoldTotalFound()):null;
   var mgSizeRatio=mgTier?mgTier.sizeRatio:rolled.sizeRatio;
-  var spec={ id:save.nextId++, mineralId:m.id, localityId: locIdForFind, sizeMm:mgTier?mgTier.sizeMm:rolled.sizeMm, weightG:mgTier?mgTier.weightG:rolled.weightG, rarity:m.rarity, sizeRatio:mgSizeRatio, value:mgTier?mgTier.value:boost.value, appraisalBoosted:mgTier?false:boost.appraisalBoosted, favorite:(mgTier||isMeteoriteId(m.id))?true:false, variant:mgTier?MONSTER_GOLD_VARIANT:null, fromRough:false, acquiredVia:action, roughVia:null, foundAt:new Date().toISOString() };
+  // モンスターゴールドの査定額ブースト：ティアの素の査定額にだけ
+  // applyAppraisalBoost を通す(助手が有効な時だけ×1.25・査定額UPフラグ付き)。
+  // ここで焼き込むので、後から助手の雇用が切れても値は残り、逆に取得済みの
+  // モンスターゴールドへ後から付くこともない。
+  var mgBoost=mgTier?applyAppraisalBoost(mgTier.value):null;
+  var spec={ id:save.nextId++, mineralId:m.id, localityId: locIdForFind, sizeMm:mgTier?mgTier.sizeMm:rolled.sizeMm, weightG:mgTier?mgTier.weightG:rolled.weightG, rarity:m.rarity, sizeRatio:mgSizeRatio, value:mgTier?mgBoost.value:boost.value, appraisalBoosted:mgTier?mgBoost.appraisalBoosted:boost.appraisalBoosted, favorite:(mgTier||isMeteoriteId(m.id))?true:false, variant:mgTier?MONSTER_GOLD_VARIANT:null, fromRough:false, acquiredVia:action, roughVia:null, foundAt:new Date().toISOString() };
   if(freeLabel){ spec.freeCollect=true; spec.placeName=freeLabel.placeName; spec.muniCd=freeLabel.muniCd; spec.lv01Nm=freeLabel.lv01Nm; spec.geoCategory=freeLabel.geoCategory; spec.cellId=freeLabel.cellId; spec.pinLat=freeLabel.pinLat; spec.pinLon=freeLabel.pinLon; spec.overrideApplied=!!freeLabel.overrideApplied; }
   // 隕石は拾った落下地点を標本に記録する（所持上限・チェックリストの判定に使う）。
   if(meteoriteSite){ spec.fallSiteId=meteoriteSite.id; }
