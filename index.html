@@ -624,10 +624,10 @@ var GENKI_TALISMAN_DURATION_MS = 24*3600*1000;
 var STAMINA_COST = { dig:5, pan:4, pick:3 };
 var SHOP_ITEMS = [{ id:"stadri500", name:"スタドリ500", price:150000, heal:500, kind:"stamina", desc:"飲むとスタミナが500回復する栄養ドリンク。" },
   { id:"genki-talisman", name:"元気盛盛不眠不休札", price:5000000, heal:0, kind:"genki-talisman", desc:"使うとスタミナ上限が2000増え、全回復する。効果は使った時刻から24時間続く。" },
+  { id:"ticket-shuffle", name:"依頼シャッフル券", price:1000000, heal:0, kind:"ticket-shuffle", desc:"残っているコレクターの依頼をシャッフルできる券。コレクター・依頼内容・報酬がすべて変わる。使うのは依頼タブから。1日に3枚まで買える。" },
   { id:"talisman-rain", name:"神威天恵浄雨札", price:777777, heal:0, kind:"talisman-rain", desc:"使った産地では、その日だけ雨上がりの静けさに包まれる。濡れた地面で石の色が冴え、拾うでは珍しい石が目を引くようになる。" },
   { id:"talisman-river", name:"龍神霊妙水天札", price:777777, heal:0, kind:"talisman-river", desc:"使った産地の川の状態を、その日だけ増水か渇水に変えられる。増水では水かさが増して流れが強まり、流れに洗われた石がさらうたびに見つかりやすくなる。渇水では水が引いて川底が現れ、その産地ならではの石が顔を出しやすくなる。" },
-  { id:"talisman-oracle-erase", name:"轟雷神託破却札", price:100000000, heal:0, kind:"oracle-erase", desc:"天の啓示を雷で打ち砕き、無かったことにする。ありがたい御言葉を打ち消す代償として、この値段はむしろ安いくらいだ。" },
-  { id:"ticket-shuffle", name:"依頼シャッフル券", price:1000000, heal:0, kind:"ticket-shuffle", desc:"残っているコレクターの依頼をシャッフルできる券。コレクター・依頼内容・報酬がすべて変わる。使うのは依頼タブから。1日に3枚まで買える。" }];
+  { id:"talisman-oracle-erase", name:"轟雷神託破却札", price:100000000, heal:0, kind:"oracle-erase", desc:"天の啓示を雷で打ち砕き、無かったことにする。ありがたい御言葉を打ち消す代償として、この値段はむしろ安いくらいだ。" }];
 var TALISMAN_RAIN_ID = "talisman-rain";
 var TALISMAN_RIVER_ID = "talisman-river";
 var ORACLE_ERASE_TALISMAN_ID = "talisman-oracle-erase";
@@ -1356,9 +1356,11 @@ var COLLECTOR_ITEMS = [
 
 var COLLECTOR_ITEM_BY_ID = {}; COLLECTOR_ITEMS.forEach(function(i){ COLLECTOR_ITEM_BY_ID[i.id]=i; });
 
-// 所持品タブでのコレクター品の表示順（仕様書 §7 決定9）。COLLECTOR_ITEMS の定義順は変えず、表示だけこの順序にする。
-// 山河運命導引札を先頭に置く（天候札のすぐ下、つるはし引換券のすぐ上）。
-var COLLECTOR_ITEMS_DISPLAY_ORDER = ["talisman-target", "ticket-tool-pickaxe", "ticket-tool-gloves", "ticket-tool-pan", "ticket-assistant-free", "ticket-assistant-free-heart", "ticket-rough", "ticket-shuffle", "stamina-drink-1000"];
+// 所持品の統一表示順（効果で並べた順）。所持品タブとショップ冒頭の「所持品」要約カードは、
+// ショップ品とコレクター品をこの順で混ぜて並べる。SHOP_ITEMS / COLLECTOR_ITEMS の定義順は変えず、表示だけこの順序にする。
+var INVENTORY_DISPLAY_ORDER = ["stadri500", "stamina-drink-1000", "genki-talisman", "ticket-rough", "ticket-shuffle", "ticket-assistant-free", "ticket-assistant-free-heart", "ticket-tool-pickaxe", "ticket-tool-gloves", "ticket-tool-pan", "talisman-rain", "talisman-river", "talisman-target", "talisman-oracle-erase"];
+// コレクター品だけを抜き出した表示順（統一順の中での相対順）。
+var COLLECTOR_ITEMS_DISPLAY_ORDER = ["stamina-drink-1000", "ticket-rough", "ticket-shuffle", "ticket-assistant-free", "ticket-assistant-free-heart", "ticket-tool-pickaxe", "ticket-tool-gloves", "ticket-tool-pan", "talisman-target"];
 
 // すごい系引換券3種のid。
 var TOOL_TICKET_IDS = [
@@ -4875,16 +4877,14 @@ function render(){
     h+='<p class="small dim mb3">持っている道具の一覧です。「使う」でその場で使えます。</p>';
     if(totalItems===0){ h+='<p class="card center" style="padding:1.5rem;font-size:14px;color:var(--dim)">所持品はまだありません。「ショップ」タブで買い物ができます。</p><p class="center"><button type="button" class="btn-round on" data-act="tab" data-tab="shop">ショップへ行く</button></p>'; }
     else { h+='<ul class="roughlist">';
-      SHOP_ITEMS.forEach(function(it){ if(COLLECTOR_ITEM_BY_ID[it.id]) return; var cnt=itemCount(it.id); if(cnt<=0) return; var full=st.current>=st.max; var isTalisman=it.kind&&it.kind!=="stamina";
+      // 所持品の並びは INVENTORY_DISPLAY_ORDER（効果で並べた統一順）。ショップ品とコレクター品を混ぜて1列に並べるため、描画は種類別の関数に分けておく。
+      var renderShopInvItem=function(it){ if(COLLECTOR_ITEM_BY_ID[it.id]) return; var cnt=itemCount(it.id); if(cnt<=0) return; var full=st.current>=st.max; var isTalisman=it.kind&&it.kind!=="stamina";
         if(it.id===GENKI_TALISMAN_ID){ var gActive=!!loadGenkiTalisman(); h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'</p>'+(gActive?'<p style="font-size:12px;font-weight:600;color:var(--brass);margin:.25rem 0 0">効果中です（残り'+esc(genkiRemainLabel())+'）。効果が切れるまで次は使えません。</p>':"")+'</div><button type="button" class="btn-round on" data-act="useitem" data-id="'+it.id+'" '+(gActive?"disabled":"")+' style="flex-shrink:0">使う</button></li>'; }
         else if(it.kind==="oracle-erase"){ h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'</p><p style="font-size:12px" class="dim">使用場所：図鑑／効果：御神託をひとつ取消す</p></div><button type="button" class="btn-round on" data-act="oraclegomap" style="flex-shrink:0">図鑑で使う</button></li>'; }
         else if(isTalisman){ h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'</p></div><button type="button" class="btn-round on" data-act="talismangomap" style="flex-shrink:0">産地で使う</button></li>'; }
-        else h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'(スタミナは最大'+st.max+'で頭打ち)</p>'+(full?'<p style="font-size:12px;font-weight:600;color:var(--brass);margin:.25rem 0 0">スタミナが全快のため、今は使えません。</p>':"")+'</div><button type="button" class="btn-round on" data-act="useitem" data-id="'+it.id+'" '+(full?"disabled":"")+' style="flex-shrink:0">使う</button></li>'; });
+        else h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+esc(it.name)+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.desc)+'(スタミナは最大'+st.max+'で頭打ち)</p>'+(full?'<p style="font-size:12px;font-weight:600;color:var(--brass);margin:.25rem 0 0">スタミナが全快のため、今は使えません。</p>':"")+'</div><button type="button" class="btn-round on" data-act="useitem" data-id="'+it.id+'" '+(full?"disabled":"")+' style="flex-shrink:0">使う</button></li>'; };
       // コレクターの依頼でもらった券・札・スタドリ1000。種類ごとに使い方が違うので、種類別のボタンで使う（開発版 App.tsx と同一）。
-      // 表示順は COLLECTOR_ITEMS_DISPLAY_ORDER（仕様書 §7 決定9）に従う。順序リストにない品があれば定義順で末尾に足す（今は9種すべてがリストにある）。
-      var collectorDisplayItems=COLLECTOR_ITEMS_DISPLAY_ORDER.map(function(id){ return COLLECTOR_ITEM_BY_ID[id]; }).filter(function(it){ return !!it; });
-      COLLECTOR_ITEMS.forEach(function(it){ if(COLLECTOR_ITEMS_DISPLAY_ORDER.indexOf(it.id)<0) collectorDisplayItems.push(it); });
-      collectorDisplayItems.forEach(function(it){ var cnt=itemCount(it.id); if(cnt<=0) return;
+      var renderCollectorInvItem=function(it){ var cnt=itemCount(it.id); if(cnt<=0) return;
         var nameHTML=it.id==="ticket-assistant-free-heart"?'<span style="color:#c2437f">'+esc(it.name)+'</span>':esc(it.name);
         if(it.kind==="stamina"){ var full2=st.current>=st.max;
           h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+nameHTML+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.description)+'(スタミナは最大'+st.max+'で頭打ち)</p>'+(full2?'<p style="font-size:12px;font-weight:600;color:var(--brass);margin:.25rem 0 0">スタミナが全快のため、今は使えません。</p>':"")+'</div><button type="button" class="btn-round on" data-act="useitem" data-id="'+it.id+'" '+(full2?"disabled":"")+' style="flex-shrink:0">使う</button></li>'; }
@@ -4898,7 +4898,13 @@ function render(){
           h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+nameHTML+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.description)+'</p>'+(openOrderCount===0?'<p style="font-size:12px;font-weight:600;color:var(--brass);margin:.25rem 0 0">残りの依頼がないため、今は使えません。</p>':"")+'</div><button type="button" class="btn-round on" data-act="shuffleuse" data-id="'+it.id+'" '+(openOrderCount===0?"disabled":"")+' style="flex-shrink:0">使う</button></li>'; }
         else if(it.kind==="talisman-target"){
           h+='<li class="rough-item"><div style="min-width:0;flex:1"><p class="font-label" style="font-weight:700;margin:0">'+nameHTML+' <span style="font-weight:400" class="dim">×'+cnt+'個</span></p><p style="font-size:12px" class="dim">'+esc(it.description)+'</p></div><button type="button" class="btn-round on" data-act="tickettarget" data-id="'+it.id+'" style="flex-shrink:0">産地で使う</button></li>'; }
-      });
+      };
+      // 統一順（INVENTORY_DISPLAY_ORDER）でショップ品とコレクター品を混ぜて並べる。順序リストにない品は従来の定義順で末尾に足す。
+      var invDisplayItems=[];
+      INVENTORY_DISPLAY_ORDER.forEach(function(id){ if(COLLECTOR_ITEM_BY_ID[id]) invDisplayItems.push({ def:COLLECTOR_ITEM_BY_ID[id], collector:true }); else { var sd=shopItemById(id); if(sd) invDisplayItems.push({ def:sd, collector:false }); } });
+      SHOP_ITEMS.forEach(function(it){ if(!COLLECTOR_ITEM_BY_ID[it.id]&&INVENTORY_DISPLAY_ORDER.indexOf(it.id)<0) invDisplayItems.push({ def:it, collector:false }); });
+      COLLECTOR_ITEMS.forEach(function(it){ if(INVENTORY_DISPLAY_ORDER.indexOf(it.id)<0) invDisplayItems.push({ def:it, collector:true }); });
+      invDisplayItems.forEach(function(e){ if(e.collector) renderCollectorInvItem(e.def); else renderShopInvItem(e.def); });
       h+='</ul>'; }
     h+='</section>';
   }
@@ -4911,8 +4917,11 @@ function render(){
     h+='<div class="card mb3" style="padding:.75rem"><h3 class="font-label" style="font-size:1rem;font-weight:700;margin:0">所持品</h3>';
     if(totalOwnedItems===0) h+='<p class="small dim mt1">所持品はまだありません。商品を買うとここに個数が表示されます。</p>';
     else { h+='<ul style="margin:.5rem 0 0;padding:0;list-style:none;font-size:14px">';
-      SHOP_ITEMS.forEach(function(it){ if(COLLECTOR_ITEM_BY_ID[it.id]) return; var oc=itemCount(it.id); if(oc>0) h+='<li style="display:flex;justify-content:space-between"><span>'+esc(it.name)+'</span><span class="dim">×'+oc+'</span></li>'; });
-      COLLECTOR_ITEMS.forEach(function(it){ var oc=itemCount(it.id); if(oc>0) h+='<li style="display:flex;justify-content:space-between"><span>'+esc(it.name)+'</span><span class="dim">×'+oc+'</span></li>'; });
+      // 要約カードの列挙順も所持品タブと同じ統一順（INVENTORY_DISPLAY_ORDER）。順序リストにない品は従来の定義順で末尾に足す。
+      var summarySeen={};
+      INVENTORY_DISPLAY_ORDER.forEach(function(id){ var def=COLLECTOR_ITEM_BY_ID[id]||shopItemById(id); if(!def) return; summarySeen[id]=true; var oc=itemCount(id); if(oc>0) h+='<li style="display:flex;justify-content:space-between"><span>'+esc(def.name)+'</span><span class="dim">×'+oc+'</span></li>'; });
+      SHOP_ITEMS.forEach(function(it){ if(COLLECTOR_ITEM_BY_ID[it.id]||summarySeen[it.id]) return; var oc=itemCount(it.id); if(oc>0) h+='<li style="display:flex;justify-content:space-between"><span>'+esc(it.name)+'</span><span class="dim">×'+oc+'</span></li>'; });
+      COLLECTOR_ITEMS.forEach(function(it){ if(summarySeen[it.id]) return; var oc=itemCount(it.id); if(oc>0) h+='<li style="display:flex;justify-content:space-between"><span>'+esc(it.name)+'</span><span class="dim">×'+oc+'</span></li>'; });
       h+='</ul>'; }
     h+='</div>';
     var renderShopCard=function(it){ var cnt=itemCount(it.id); var afford=save.wallet>=it.price; var full=st.current>=st.max; var isGenki=it.id===GENKI_TALISMAN_ID; var gActive=isGenki&&!!loadGenkiTalisman(); var isTalisman=it.kind&&it.kind!=="stamina"&&!isGenki;
@@ -4938,7 +4947,7 @@ function render(){
       else h+='<button type="button" data-act="useitem" data-id="'+it.id+'" '+((cnt===0||(isGenki?gActive:full))?"disabled":"")+' style="flex:1;border-radius:var(--radius);padding:.75rem 1rem;font-size:1rem;font-weight:700;background:var(--surface);color:var(--text);border:1px solid var(--brass);opacity:'+((cnt===0||(isGenki?gActive:full))?".4":"1")+'" aria-label="'+esc(it.name)+'を使う(所持 '+cnt+'個)">使う(残り '+cnt+'個)</button>';
       h+='</div></article>'; };
     h+='<div style="display:grid;gap:.75rem">';
-    SHOP_ITEMS.filter(function(it){ return !it.kind||it.kind==="stamina"||it.kind==="genki-talisman"; }).forEach(renderShopCard);
+    SHOP_ITEMS.filter(function(it){ return !it.kind||it.kind==="stamina"||it.kind==="genki-talisman"||it.kind==="ticket-shuffle"; }).forEach(renderShopCard);
     h+='</div>';
     h+='<h3 class="font-label" style="font-size:1.125rem;font-weight:700;margin:1.5rem 0 .25rem">一日限りの道具</h3>';
     h+='<p class="small dim mb3" style="line-height:1.6">買ったその日いっぱいだけ有効な、使い切りの道具です。3種とも同時に有効にでき、助手とも重ねて使えます。同じ道具は1日に1つまでです。</p>';
@@ -4957,7 +4966,7 @@ function render(){
       h+='</article>'; });
     h+='</div>';
     h+='<div style="display:grid;gap:.75rem;margin-top:1.5rem">';
-    SHOP_ITEMS.filter(function(it){ return it.kind&&it.kind!=="stamina"&&it.kind!=="genki-talisman"; }).forEach(renderShopCard);
+    SHOP_ITEMS.filter(function(it){ return it.kind&&it.kind!=="stamina"&&it.kind!=="genki-talisman"&&it.kind!=="ticket-shuffle"; }).forEach(renderShopCard);
     h+='</div>';
     h+='<h3 class="font-label" style="font-size:1.125rem;font-weight:700;margin:1.5rem 0 .25rem">アルバム装飾</h3>';
     h+='<p class="small dim mb3" style="line-height:1.6">お気に入りアルバムの見た目を変える、買い切りの装飾です。買った装飾は「アルバム」タブでいつでも切り替えられます。</p>';
