@@ -2186,13 +2186,53 @@ function validateSavePayload(p){ if(!p||typeof p!=="object"||p.v!==1) return fal
     if(!isNumIn(fs.lat,-90,90)||!isNumIn(fs.lon,-180,180)) return false;
     if(typeof fs.address!=="string"||fs.address.length===0||fs.address.length>200) return false; }
   return true; }
+/** 開発版（鉱物採集手帖（開発用））のセーブコードを、本番版の形式へ読み替える。
+ *  読み込みの入口（decodeSaveCode）でのみ使い、検証と取り込みの前に適用する。
+ *  セーブコードの書き出し形式は変えない。本番版のコードには開発版専用の項目が
+ *  含まれないため、本番版同士の読み込みでは何も起きない（従来通り）。
+ *  あわせて、開発版の調整（チューニング）スイッチ由来の効果は本番版へ持ち込まない：
+ *  スタミナ上限ブーストの有効状態と、元気盛盛不眠不休札の効果中状態（効果期限）は
+ *  どちらも未適用として読み込む。ただし標本・原石・所持品そのもの（札の所持数を
+ *  含む）は通常通り引き継ぐ。 */
+function normalizeDevSavePayload(p){ if(!p||typeof p!=="object") return p;
+  var pl=(p.player&&typeof p.player==="object")?p.player:null;
+  var isDev = p.meteoriteSiteDiscoveries!==undefined || p.playerSettings!==undefined || p.staminaTalisman!==undefined || p.shopShuffleTicketDay!==undefined || (pl&&pl.campaignGiftClaimed!==undefined)
+    || (Array.isArray(p.inventory)&&p.inventory.some(function(it){ return it&&typeof it==="object"&&it.itemId==="stamina-drink-500"; }));
+  if(!isDev) return p;
+  // 所持品：開発版の "stamina-drink-500" は本番版の "stadri500"（スタドリ500）として読み替える。
+  // 両方の行がある場合は数を合算する（同じ itemId の行が2つあると検証で弾かれるため）。
+  if(Array.isArray(p.inventory)){ var merged=[], mergedIdx={};
+    p.inventory.forEach(function(it){ if(!it||typeof it!=="object"){ merged.push(it); return; }
+      var id=(it.itemId==="stamina-drink-500")?"stadri500":it.itemId;
+      if(typeof id==="string"&&mergedIdx[id]!==undefined&&typeof merged[mergedIdx[id]].quantity==="number"&&typeof it.quantity==="number"){ merged[mergedIdx[id]].quantity+=it.quantity; return; }
+      var copy={}; for(var k in it) copy[k]=it[k]; copy.itemId=id;
+      if(typeof id==="string"&&mergedIdx[id]===undefined) mergedIdx[id]=merged.length;
+      merged.push(copy); });
+    p.inventory=merged; }
+  // 隕石の落下地点の発見記録：開発版の meteoriteSiteDiscoveries は本番版の meteoriteSites として読み替える。
+  if(p.meteoriteSiteDiscoveries!==undefined){ if(!Array.isArray(p.meteoriteSites)) p.meteoriteSites=Array.isArray(p.meteoriteSiteDiscoveries)?p.meteoriteSiteDiscoveries.slice():[];
+    else if(Array.isArray(p.meteoriteSiteDiscoveries)){ p.meteoriteSiteDiscoveries.forEach(function(id){ if(p.meteoriteSites.indexOf(id)<0) p.meteoriteSites.push(id); }); }
+    delete p.meteoriteSiteDiscoveries; }
+  // プレイヤー設定：開発版は playerSettings にまとまっている。お気に入り場所は
+  // favoritePlace→favoriteSpot、納品で最大を隠す設定は hideLargestInDelivery→
+  // deliverHideLargest、レアリティ保護は sellRarityGuard を本番版の設定として読み替える。
+  if(p.playerSettings&&typeof p.playerSettings==="object"){ var ps=p.playerSettings;
+    if(p.favoriteSpot===undefined&&ps.favoritePlace!==undefined) p.favoriteSpot=ps.favoritePlace;
+    if(p.deliverHideLargest===undefined&&ps.hideLargestInDelivery!==undefined) p.deliverHideLargest=ps.hideLargestInDelivery;
+    if(p.sellRarityGuard===undefined&&ps.sellRarityGuard!==undefined) p.sellRarityGuard=ps.sellRarityGuard;
+    delete p.playerSettings; }
+  // 調整（チューニング）スイッチ由来の効果は持ち込まない：スタミナ上限ブーストと
+  // 元気盛盛不眠不休札の効果期限は、開発版形式のコードからは未適用として読み込む。
+  // （開発版の札の効果期限は staminaTalisman という別名で入っているため、そちらも捨てる。）
+  p.staminaBoost=null; p.genkiTalisman=null; delete p.staminaTalisman;
+  return p; }
 function decodeSaveCode(code){ try{
   var trimmed=String(code==null?"":code).replace(/\s+/g,"");
   if(trimmed.indexOf(SAVE_CODE_PREFIX)!==0) return null;
   var rest=trimmed.slice(SAVE_CODE_PREFIX.length); var dot=rest.lastIndexOf("."); if(dot<=0) return null;
   var body=rest.slice(0,dot), checksum=rest.slice(dot+1);
   if(saveChecksum(body)!==checksum) return null;
-  var payload=JSON.parse(b64urlDecodeUtf8(body));
+  var payload=normalizeDevSavePayload(JSON.parse(b64urlDecodeUtf8(body)));
   if(!validateSavePayload(payload)) return null;
   return payload; }catch(e){ return null; } }
 function buildExportPayload(){ settleStamina(Date.now()); persist();
