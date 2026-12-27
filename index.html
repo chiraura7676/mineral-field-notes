@@ -2295,8 +2295,18 @@ function applyImport(payload){ var ns=defaultSave(); ns.staminaV2=true;
   save=ns; ensureTodayOrders(); persist();
   return { specimenCount:ns.specimens.length, roughCount:ns.roughStones.length, dexCount:payload.discoveries.filter(function(d){ return d.mineralId!==MONSTER_GOLD_VARIANT; }).length }; }
 function copySaveCode(){ if(!ui.saveExported) return;
+  var ok=function(){ ui.saveCopyNotice="コードをコピーしました。"; renderModal(); };
   var fail=function(){ ui.saveCopyNotice="コピーできませんでした。コードの欄をタップして選択し、手動でコピーしてください。"; renderModal(); };
-  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(ui.saveExported).then(function(){ ui.saveCopyNotice="コードをコピーしました。"; renderModal(); }, fail); } else fail(); }
+  var fallback=function(){
+    var ta=document.getElementById("save-export-code");
+    if(!ta){ fail(); return; }
+    try{
+      ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+      if(document.execCommand("copy")){ ok(); }
+      else fail();
+    }catch(e){ fail(); }
+  };
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(ui.saveExported).then(ok, fallback); } else fallback(); }
 function execImport(){ var ta=document.getElementById("save-import-code"); var code=ta?ta.value:(ui.saveImportDraft||"");
   var payload=decodeSaveCode(code); ui.saveImportConfirm=false;
   if(!payload){ ui.saveNotice=""; ui.saveError=SAVE_CODE_ERROR; renderModal(); return; }
